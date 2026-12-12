@@ -30,10 +30,9 @@ let vibracionActiva = true;
 let hapticaTipoActivo = "";
 let hapticaFinMs = 0;
 let hapticaUltimaMs = {};
-let hapticaInterruptorIos = null;
 let vibracionBotonX = 0;
 let vibracionBotonY = 0;
-const TEXTO_NOTA_VIBRACION = "Es experimental en iOS 18 o posterior. No funciona en Firefox para Android.";
+const TEXTO_NOTA_VIBRACION = "No funciona en iOS ni en Firefox para Android.";
 const PISTA_VIBRACION_ENCENDER = "(toca el ícono para activarla)";
 const PISTA_VIBRACION_APAGAR = "(toca el ícono para desactivarla)";
 
@@ -1942,7 +1941,7 @@ function mousePressed(evento_)
 
     case ESTADO_INSTRUCCIONES:
       chequearClick(640, 617, 320, 48, ESTADO_MENU);
-      if (esTelefono() == true && mouseOverRect(vibracionBotonX, vibracionBotonY, 44, 44))
+      if (esTelefono() == true && typeof navigator.vibrate == "function" && mouseOverRect(vibracionBotonX, vibracionBotonY, 44, 44))
       {
         vibracionActiva = !vibracionActiva;
         guardarPreferenciaVibracion();
@@ -3767,7 +3766,7 @@ function inicializarInstrucciones()
     texto: "Se recomienda usar auriculares para una mejor experiencia.", respetarProporcion: true, escala: 0.72 }
   ];
 
-  if (esTelefono() == true)
+  if (esTelefono() == true && typeof navigator.vibrate == "function")
   {
     listaInstrucciones.push({ titulo: "Vibración", texto: TEXTO_NOTA_VIBRACION, alternarVibracion: true });
   }
@@ -4457,29 +4456,6 @@ function inicializarHaptica()
     vibracionActiva = localStorage.getItem(CLAVE_VIBRACION) != "0";
   } 
   catch (error) {}
-
-  if (esTelefono() == true && typeof navigator.vibrate != "function") 
-  {
-    crearInterruptorHapticaIos();
-  }
-}
-
-//iOS no expone navigator.vibrate: un switch oculto cuyo label se clickea simula un pulso
-function crearInterruptorHapticaIos() 
-{
-  let interruptor = document.createElement("input");
-  interruptor.type = "checkbox";
-  interruptor.setAttribute("switch", "");
-  interruptor.id = "hapticaInterruptor";
-  interruptor.style.display = "none";
-
-  let etiqueta = document.createElement("label");
-  etiqueta.htmlFor = interruptor.id;
-  etiqueta.style.display = "none";
-
-  document.body.appendChild(interruptor);
-  document.body.appendChild(etiqueta);
-  hapticaInterruptorIos = etiqueta;
 }
 
 function guardarPreferenciaVibracion() 
@@ -4535,10 +4511,6 @@ function haptic(tipo_)
         navigator.vibrate(0);
       }
       navigator.vibrate(configuracion.patron);
-    } 
-    else if (hapticaInterruptorIos != null) 
-    {
-      hapticaInterruptorIos.click();
     }
   } 
   catch (error) {}
