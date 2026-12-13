@@ -22,7 +22,90 @@
   <body>
     <div id="game-wrapper">
     <h1>Umbral – Minijuego</h1>
-    <div id="contenedorCanva"></div>
+    <div id="contenedorCanva">
+      <div id="capaModales">
+        <div id="panelPerfil" class="cajaJuego oculto">
+          <h2 class="tituloCaja">PERFILES</h2>
+          <div id="listaPerfiles" class="listaPerfiles"></div>
+          <p id="vacioPerfiles" class="textoSecundario oculto">No hay perfiles guardados.</p>
+          <div class="accionesCaja">
+            <button type="button" id="btnNuevoPerfil" class="btnJuego btnPrimario">NUEVO</button>
+            <button type="button" id="btnAtrasPerfil" class="btnJuego">ATRÁS</button>
+          </div>
+        </div>
+
+        <div id="panelFormPerfil" class="cajaJuego cajaFormulario oculto">
+          <h2 id="tituloFormPerfil" class="tituloCaja">NUEVO PERFIL</h2>
+          <div class="campoGrupo">
+            <label for="inputNombrePerfil">Nombre</label>
+            <input type="text" id="inputNombrePerfil" maxlength="10" autocomplete="off" placeholder="Tu apodo">
+            <p class="pistaCampo">Usá un apodo (máx. 10 letras). Si sos menor de 13 años, pedile a un adulto que te ayude.</p>
+          </div>
+          <div class="campoGrupo">
+            <label for="inputFechaPerfil">Fecha de nacimiento (dd/mm/aaaa)</label>
+            <input type="text" id="inputFechaPerfil" maxlength="10" inputmode="numeric" autocomplete="off" placeholder="dd/mm/aaaa">
+          </div>
+          <p id="infoEdadPerfil" class="textoSecundario oculto"></p>
+          <p id="errorFormPerfil" class="textoError oculto"></p>
+          <div class="accionesCaja">
+            <button type="button" id="btnGuardarPerfil" class="btnJuego btnPrimario">GUARDAR</button>
+            <button type="button" id="btnCancelarFormPerfil" class="btnJuego">CANCELAR</button>
+          </div>
+        </div>
+
+        <div id="modalConfirmarEliminar" class="cajaJuego cajaPequena oculto">
+          <h2 class="tituloCaja">ELIMINAR PERFIL</h2>
+          <p id="textoConfirmarEliminar" class="textoModal"></p>
+          <div class="accionesCaja">
+            <button type="button" id="btnConfirmarEliminar" class="btnJuego btnPrimario">ELIMINAR</button>
+            <button type="button" id="btnCancelarEliminar" class="btnJuego">CANCELAR</button>
+          </div>
+        </div>
+
+        <div id="modalFinPartida" class="cajaJuego cajaFin oculto">
+          <h2 id="tituloModalFin" class="tituloCaja">FIN DE LA PARTIDA</h2>
+          <p id="puntajeModalFin" class="textoModal"></p>
+
+          <div id="bloquePrincipalFin">
+            <div id="bloqueSelectPerfilFin" class="campoGrupo">
+              <label for="selectPerfilFin">Perfil</label>
+              <select id="selectPerfilFin"></select>
+            </div>
+
+            <div id="bloqueCrearPerfilFin" class="oculto">
+              <p class="textoSecundario">No hay perfiles guardados. Creá uno para continuar:</p>
+              <div class="campoGrupo">
+                <label for="inputNombreFin">Nombre</label>
+                <input type="text" id="inputNombreFin" maxlength="10" autocomplete="off" placeholder="Tu apodo">
+                <p class="pistaCampo">Usá un apodo (máx. 10 letras). Si sos menor de 13 años, pedile a un adulto que te ayude.</p>
+              </div>
+              <div class="campoGrupo">
+                <label for="inputFechaFin">Fecha de nacimiento (dd/mm/aaaa)</label>
+                <input type="text" id="inputFechaFin" maxlength="10" inputmode="numeric" autocomplete="off" placeholder="dd/mm/aaaa">
+              </div>
+              <p id="errorCrearFin" class="textoError oculto"></p>
+              <div class="accionesCaja">
+                <button type="button" id="btnCrearPerfilFin" class="btnJuego btnPrimario">CREAR PERFIL</button>
+              </div>
+            </div>
+
+            <p id="mensajeRecordFin" class="mensajeRecord"></p>
+            <div class="accionesCaja">
+              <button type="button" id="btnAceptarFin" class="btnJuego btnPrimario" disabled>ACEPTAR</button>
+              <button type="button" id="btnNoGuardarFin" class="btnJuego">NO GUARDAR</button>
+            </div>
+          </div>
+
+          <div id="bloqueConfirmarNoGuardarFin" class="oculto">
+            <p class="textoModal">¿Salir sin registrar el puntaje?</p>
+            <div class="accionesCaja">
+              <button type="button" id="btnConfirmarNoGuardarFin" class="btnJuego btnPrimario">SÍ, NO GUARDAR</button>
+              <button type="button" id="btnVolverNoGuardarFin" class="btnJuego">VOLVER</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
     <script src="sketch.js"></script>
     <p id="textoProyecto">Sketch web lúdico desarrollado como el tercer trabajo práctico para la asignatura 
     Informática Aplicada 1 – Cátedra Bedoian, en el marco de la Tecnicatura en Artes Multimediales 

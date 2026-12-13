@@ -163,9 +163,29 @@ let ESTADO_INSTRUCCIONES = 1;
 let ESTADO_CREDITOS = 2;
 let ESTADO_JUEGO = 3;
 let ESTADO_PUNTAJES = 4;
+let ESTADO_PERFIL = 5;
 
 //clave con la que se guardan los puntajes recientes en localStorage
 let CLAVE_PUNTAJES = "umbral_puntajesRecientes";
+//claves para los perfiles y el último perfil seleccionado en localStorage
+let CLAVE_PERFILES = "umbral_perfiles";
+let CLAVE_ULTIMO_PERFIL = "umbral_ultimoPerfil";
+
+//control de modales HTML (perfiles y fin de partida)
+let idPerfilEnEdicion = "";
+let idPerfilAEliminar = "";
+let frameCierreModal = -100;
+const EDAD_MINIMA = 7;
+const EDAD_MAXIMA = 122;
+
+//recorte reutilizable del ícono de moneda y cache de su versión para HTML
+const MONEDA_RECORTE = { x: 258, y: 8, w: 564, h: 569 };
+let urlIconoMoneda = "";
+
+//resaltado o aviso en PUNTAJES tras confirmar el fin de partida
+let idPerfilDestacadoPuntajes = "";
+let mejorPuntajeDestacado = 0;
+let mostrarAvisoFueraTop3 = false;
 
 //Objeto principal del juego
 let juego;
@@ -239,6 +259,13 @@ window.addEventListener("keydown", function(evento_)
   }
   iniciarSintesisAudio();
 
+  let etiquetaActiva = document.activeElement ? document.activeElement.tagName : "";
+  if (hayModalAbierto() == true || etiquetaActiva == "INPUT" || etiquetaActiva == "SELECT" || 
+  etiquetaActiva == "TEXTAREA") 
+  {
+    return;
+  }
+
   if (evento_.code == "ArrowLeft" || evento_.code == "ArrowRight" || evento_.code == "ArrowUp" ||
   evento_.code == "ArrowDown" || evento_.code == "KeyW" || evento_.code == "KeyA" ||
   evento_.code == "KeyS" || evento_.code == "KeyD")
@@ -286,6 +313,13 @@ window.addEventListener("keydown", function(evento_)
 
 window.addEventListener("keyup", function(evento_) 
 {
+  let etiquetaActiva = document.activeElement ? document.activeElement.tagName : "";
+  if (hayModalAbierto() == true || etiquetaActiva == "INPUT" || etiquetaActiva == "SELECT" || 
+  etiquetaActiva == "TEXTAREA") 
+  {
+    return;
+  }
+
   if (evento_.code == "ArrowLeft" || evento_.code == "ArrowRight" || evento_.code == "ArrowUp" ||
   evento_.code == "ArrowDown" || evento_.code == "KeyW" || evento_.code == "KeyA" ||
   evento_.code == "KeyS" || evento_.code == "KeyD")
@@ -446,6 +480,7 @@ function setup()
   inicializarColoresBotones();
   inicializarInstrucciones();
   inicializarHaptica();
+  limpiarPuntajesViejos();
   generarEstrellas();
   generarNebulosas();
   generarViñeta();
@@ -459,6 +494,7 @@ function setup()
 
   aplicarPixelDensityMovil();
   inicializarMovil();
+  inicializarModales();
 
   outputVolume(0.7);
   musica.setLoop(true);
@@ -1487,22 +1523,27 @@ function draw()
       textFont(fuenteBoton);
       textAlign(CENTER, CENTER);
       textSize(36);
-      text("UMBRAL", 640, 220);
+      text("UMBRAL", 640, 187);
       pop();
 
       /*toggles a los costados del título: música a la izquierda, pantalla completa a la derecha.
       Quedan alineados con el ancho del botón JUGAR (320 de ancho, centrado en 640): el borde 
       izquierdo del de música coincide con el izquierdo de JUGAR (480) y el borde derecho del 
       de pantalla completa coincide con el derecho de JUGAR (800)*/
-      dibujarToggle(musica.isPlaying() ? musicaApagarIcono : musicaEncenderIcono, 500, 226, 40);
+      dibujarToggle(musica.isPlaying() ? musicaApagarIcono : musicaEncenderIcono, 500, 193, 40);
       dibujarToggle(document.fullscreenElement ? pantallaIncompletaIcono : pantallaCompletaIcono, 
-      780, 226, 40);
+      780, 193, 40);
 
-      dibujarBoton("JUGAR", 640, 291, 320, 48, color(224, 205, 170), color(0));
+      dibujarBoton("JUGAR", 640, 258, 320, 48, color(224, 205, 170), color(0));
 
-      dibujarBoton("PUNTAJES", 640, 357, 320, 48);
-      dibujarBoton("INSTRUCCIONES", 640, 423, 320, 48);
-      dibujarBoton("CRÉDITOS", 640, 489, 320, 48);
+      dibujarBoton("PUNTAJES", 640, 324, 320, 48);
+      dibujarBoton("PERFIL", 640, 390, 320, 48);
+      dibujarBoton("INSTRUCCIONES", 640, 456, 320, 48);
+      dibujarBoton("CRÉDITOS", 640, 522, 320, 48);
+    break;
+
+    case ESTADO_PERFIL:
+      dibujarFondo();
     break;
 
     case ESTADO_INSTRUCCIONES:
@@ -1542,99 +1583,134 @@ function draw()
 
     case ESTADO_PUNTAJES:
       dibujarFondo();
-      dibujarBoton("ATRÁS", 640, 492, 320, 48, 0);
+      dibujarBoton("ATRÁS", 640, 526, 320, 48, 0);
 
-      //arma el texto con los 3 mejores puntajes guardados en este navegador ("—" si falta alguno)
-      let listaPuntajes = obtenerPuntajes();
-      let textoPuntajes = "MEJORES PUNTAJES\n";
+      //arma el top 3 global únicamente desde umbral_perfiles (un puesto por perfil)
+      let top3 = obtenerTop3Puntajes();
+      let textoAviso = mostrarAvisoFueraTop3 ? 
+      ("Tu mejor puntaje (" + mejorPuntajeDestacado + ") todavía no entra al top 3") : "";
+      let textoVacioPuntajes = "Aún no hay puntajes. ¡Jugá una partida!";
+      let tamañoIconoPuntajes = 26;
+      let lineas1 = [];
+      let lineasSub = [];
 
-      //texto de cada puesto por separado, para ubicar el ícono de moneda al final de cada línea
-      let lineasPuntajes = ["", "", ""];
-
-      for (let i = 0; i < 3; i = i + 1) 
+      for (let i = 0; i < top3.length; i = i + 1) 
       {
-        let datoPuntaje = listaPuntajes[i];
-        lineasPuntajes[i] = (i + 1) + ". ";
-
-        if (datoPuntaje == undefined) 
+        let p = top3[i];
+        lineas1.push((i + 1) + ". " + p.nombre + " · " + p.record + " · " + RECOMPENSAS_PUESTO[i] + " ASTRO$");
+        let edadCalculada = calcularEdad(p.fechaNacimiento);
+        let partesSub = [];
+        if (edadCalculada != null) 
         {
-          lineasPuntajes[i] = lineasPuntajes[i] + "—";
-        } 
-        else if (datoPuntaje.resultado == "") 
-        {
-          //puntaje viejo, normalizado en obtenerPuntajes() pero sin resultado/O2/W/plataforma
-          lineasPuntajes[i] = lineasPuntajes[i] + datoPuntaje.segundos + " segundos";
-        } 
-        else 
-        {
-          /*solo se muestra el promedio y los ASTRO$ que corresponden a ese puesto (el ícono de 
-          moneda se agrega después, al final de la línea)*/
-          let promedioPuntaje = round((datoPuntaje.nivelO2W + datoPuntaje.porcentajePlataforma + 
-          datoPuntaje.cantidadDesviados) / 3);
-          lineasPuntajes[i] = lineasPuntajes[i] + promedioPuntaje + " · " + RECOMPENSAS_PUESTO[i] + 
-          " ASTRO$";
+          partesSub.push(edadCalculada + " años");
         }
-
-        /*en el cuadro solo queda el título y un renglón vacío por puesto, las líneas se dibujan 
-        después alineadas a la izquierda para que empiecen todas desde el número*/
-        textoPuntajes = textoPuntajes + " ";
-
-        if (i < 2) 
+        if (p.recordFecha) 
         {
-          textoPuntajes = textoPuntajes + "\n";
+          partesSub.push(p.recordFecha);
         }
+        lineasSub.push(partesSub.join(" · "));
       }
 
-      /*el ancho del cuadro se ajusta a la línea más larga (incluido el ícono de moneda, sumado 
-      a ambos lados para que el texto siga centrado) más el mismo margen lateral en cada lado*/
       push();
       textFont(fuenteCuadro);
       textSize(18);
-      let anchoNumero = max(textWidth("1. "), textWidth("2. "), textWidth("3. "));
       let anchoContenido = textWidth("MEJORES PUNTAJES");
-      //ancho del bloque de líneas (con su ícono de moneda), para centrarlo como un todo
-      let anchoLineas = 0;
-      for (let i = 0; i < 3; i = i + 1) 
+      if (textoAviso != "") 
       {
-        let anchoLinea = anchoNumero + textWidth(lineasPuntajes[i].substring(3));
-        if (listaPuntajes[i] != undefined && listaPuntajes[i].resultado != "") 
-        {
-          anchoLinea = anchoLinea + 32 + 12;
-        }
-        anchoLineas = max(anchoLineas, anchoLinea);
+        textSize(16);
+        anchoContenido = max(anchoContenido, textWidth(textoAviso));
+        textSize(18);
       }
-      anchoContenido = max(anchoContenido, anchoLineas);
+
+      let anchoBloque = 0;
+      if (top3.length == 0) 
+      {
+        anchoBloque = textWidth(textoVacioPuntajes);
+        anchoContenido = max(anchoContenido, anchoBloque);
+      } 
+      else 
+      {
+        for (let i = 0; i < top3.length; i = i + 1) 
+        {
+          let anchoFila = textWidth(lineas1[i]) + 8 + tamañoIconoPuntajes;
+          let anchoPrefijo = textWidth((i + 1) + ". ");
+          textSize(15);
+          anchoFila = max(anchoFila, anchoPrefijo + textWidth(lineasSub[i]));
+          textSize(18);
+          anchoBloque = max(anchoBloque, anchoFila);
+        }
+        anchoContenido = max(anchoContenido, anchoBloque);
+      }
       pop();
-      //mismo margen lateral que el vertical (240 de alto menos el bloque de 4 líneas, dividido 2)
-      let margenLateralPuntajes = 45;
+
+      let margenLateralPuntajes = 48;
       let anchoCuadroPuntajes = anchoContenido + margenLateralPuntajes * 2;
 
-      dibujarCuadro(textoPuntajes, 640, 324, anchoCuadroPuntajes, 240, 44);
+      dibujarCuadro("", 640, 310, anchoCuadroPuntajes, 336);
 
-      /*cada puesto alineado a la izquierda desde el mismo x (todas las líneas empiezan en el 
-      número), con el ícono de moneda al final de cada puesto que tenga un puntaje con promedio*/
-      let xInicioLineas = 640 - anchoLineas/2;
       push();
       textFont(fuenteCuadro);
       textSize(18);
-      /*el 1 es más angosto que el 2 y el 3 en la fuente, por eso la oración que le seguía 
-      arrancaba a distinto x: los números se dibujan aparte en su propia columna y las 
-      oraciones quedan todas alineadas desde el mismo x*/
-      textAlign(LEFT, CENTER);
       fill(255);
       noStroke();
-      for (let i = 0; i < 3; i = i + 1) 
-      {
-        //el número arranca en el mismo x que los demás y el punto va pegado a él
-        text(i + 1, xInicioLineas, 302 + i * 44);
-        text(". ", xInicioLineas + textWidth(i + 1), 302 + i * 44);
-        text(lineasPuntajes[i].substring(3), xInicioLineas + anchoNumero, 302 + i * 44);
+      textAlign(CENTER, CENTER);
+      text("MEJORES PUNTAJES", 640, 178);
 
-        if (listaPuntajes[i] != undefined && listaPuntajes[i].resultado != "") 
+      if (textoAviso != "") 
+      {
+        textSize(16);
+        fill(255, 255, 255, 160);
+        text(textoAviso, 640, 212);
+      }
+
+      if (top3.length == 0) 
+      {
+        textSize(18);
+        fill(255, 255, 255, 200);
+        text(textoVacioPuntajes, 640, 324);
+      } 
+      else 
+      {
+        let xInicioFilas = 640 - anchoBloque / 2;
+        let yInicioFilas = mostrarAvisoFueraTop3 ? 258 : 238;
+        imageMode(CORNER);
+
+        for (let i = 0; i < top3.length; i = i + 1) 
         {
-          //dibujarMoneda() toma x_ como el centro de la línea
-          dibujarMoneda(lineasPuntajes[i].substring(3), xInicioLineas + anchoNumero +
-          textWidth(lineasPuntajes[i].substring(3))/2, 302 + i * 44);
+          let p = top3[i];
+          let yLinea1 = yInicioFilas + i * 76;
+          let yLinea2 = yLinea1 + 25;
+          let esDestacado = (p.id == idPerfilDestacadoPuntajes);
+
+          if (esDestacado == true) 
+          {
+            push();
+            rectMode(CENTER);
+            fill(224, 205, 170, 34);
+            stroke(224, 205, 170, 140);
+            strokeWeight(1);
+            rect(640, yLinea1 + 12, anchoCuadroPuntajes - 44, 58, 6);
+            pop();
+          }
+
+          textAlign(LEFT, CENTER);
+          textSize(18);
+          fill(esDestacado ? color(224, 205, 170) : 255);
+          noStroke();
+          text(lineas1[i], xInicioFilas, yLinea1);
+
+          let xIcono = xInicioFilas + textWidth(lineas1[i]) + 8;
+          image(monedaIcono, xIcono, yLinea1 - tamañoIconoPuntajes / 2, tamañoIconoPuntajes, 
+          tamañoIconoPuntajes, MONEDA_RECORTE.x, MONEDA_RECORTE.y, MONEDA_RECORTE.w, MONEDA_RECORTE.h);
+
+          if (lineasSub[i] != "") 
+          {
+            let prefijo = (i + 1) + ". ";
+            let xSub = xInicioFilas + textWidth(prefijo);
+            textSize(15);
+            fill(255, 255, 255, 155);
+            text(lineasSub[i], xSub, yLinea2);
+          }
         }
       }
       pop();
@@ -1678,30 +1754,29 @@ function draw()
 
         /*las condiciones de derrota van primero: si O2/W o plataforma fallan en el mismo frame 
         en que se acaba el tiempo, cuenta como derrota (hace falta O2/W mayor a cero para ganar)*/
-        if (juego.nivelO2W <= 0) 
+        if (juego.resultado == "" && juego.nivelO2W <= 0) 
         {
           juego.resultado = "DERROTA";
           juego.detalleResultado = "Te quedaste sin O2/W.";
           juego.frameDeFin = frameCount;
           interferenciaActiva = false;
         }
-        else if (juego.cantidadBloqueadas >= juego.totalCeldasActivas * juego.porcentajeColapso) 
+        else if (juego.resultado == "" && juego.cantidadBloqueadas >= juego.totalCeldasActivas * juego.porcentajeColapso) 
         {
           juego.resultado = "DERROTA";
           juego.detalleResultado = "La plataforma colapsó.";
           juego.frameDeFin = frameCount;
           interferenciaActiva = false;
         }
-        else if (segundosRestantes <= 0) 
+        else if (juego.resultado == "" && segundosRestantes <= 0) 
         {
           juego.resultado = "VICTORIA";
           juego.frameDeFin = frameCount;
           interferenciaActiva = false;
         }
 
-        /*recién se fijó el resultado en este mismo frame: se guarda el puntaje una única vez 
-        (solo victorias)*/
-        if (juego.resultado == "VICTORIA") 
+        //recién se fijó el resultado en este mismo frame: se calculan los datos finales una única vez
+        if (juego.resultado != "") 
         {
           let segundosSobrevividos = floor(framesTranscurridos / 60);
           if (segundosSobrevividos > 60) 
@@ -1712,9 +1787,18 @@ function draw()
           let porcentajeIntactaFinal = 100 - floor((juego.cantidadBloqueadas / 
           juego.totalCeldasActivas) * 100);
 
-          //guardarPuntaje() devuelve el puesto obtenido (0, 1 o 2) o -1 si quedó fuera del top 3
-          juego.puestoObtenido = guardarPuntaje(segundosSobrevividos, juego.resultado, juego.nivelO2W, 
-          porcentajeIntactaFinal, juego.cantidadDesviados);
+          juego.segundosFinales = segundosSobrevividos;
+          juego.porcentajeIntactaFinal = porcentajeIntactaFinal;
+          if (juego.resultado == "VICTORIA") 
+          {
+            juego.puntajeFinal = round((juego.nivelO2W + porcentajeIntactaFinal + juego.cantidadDesviados) / 3);
+          } 
+          else 
+          {
+            juego.puntajeFinal = 0;
+          }
+          juego.perfilConfirmado = false;
+          juego.modalFinAbierto = false;
         }
       }
 
@@ -1813,64 +1897,77 @@ function draw()
         pop();
       }
 
-      //cuadro con frase y opciones: aparece recién DESPUÉS de que concluyen los efectos visuales
+      //modal de perfil al finalizar y luego cuadro con frase y opciones (después de los efectos)
       if (juego.resultado != "" && efectoFinTerminado() == true) 
       {
-        let segundosJugados = floor(framesTranscurridos / 60);
-        if (segundosJugados > 60) 
+        if (juego.perfilConfirmado == false) 
         {
-          segundosJugados = 60;
+          if (juego.modalFinAbierto == false) 
+          {
+            abrirModalFinPartida();
+          }
         }
-
-        let lineaSobreviviste = "Sobreviviste " + segundosJugados + " segundos.";
-        let textoResultado;
-
-        //sin "VICTORIA"/"DERROTA": la cita y su autora van debajo de la frase que corresponde
-        if (juego.resultado == "VICTORIA") 
-        {
-          textoResultado = lineaSobreviviste + 
-          "\n\"El cuerpo humano está hecho para la Tierra.\"" + 
-          "\nNoel de Castro · Ingeniera biomédica";
-        } 
-        else if (juego.detalleResultado == "Te quedaste sin O2/W.") 
-        {
-          textoResultado = juego.detalleResultado + 
-          "\n\"En el espacio los recursos son limitados.\"" + 
-          "\nMaría Fernanda Mora · Química analítica" + 
-          "\n" + lineaSobreviviste;
-        } 
         else 
         {
-          textoResultado = juego.detalleResultado + 
-          "\n\"El peso es todo en el espacio.\"" + 
-          "\nClara O'Farrell · Ingeniera mecánica y aeroespacial" + 
-          "\n" + lineaSobreviviste;
-        }
+          let segundosJugados = floor(framesTranscurridos / 60);
+          if (segundosJugados > 60) 
+          {
+            segundosJugados = 60;
+          }
 
-        //si ganó y entró al top 3, se suma la recompensa en ASTRO$ según el puesto
-        let lineaRecompensa = "";
-        if (juego.resultado == "VICTORIA" && juego.puestoObtenido != -1) 
-        {
-          lineaRecompensa = "Puesto " + (juego.puestoObtenido + 1) + ": ganaste " + 
-          RECOMPENSAS_PUESTO[juego.puestoObtenido] + " ASTRO$";
-          textoResultado = textoResultado + "\n" + lineaRecompensa;
-        }
+          let lineaSobreviviste = "Sobreviviste " + segundosJugados + " segundos.";
+          let textoResultado;
 
-        /*máximo 4 líneas (igual que antes con la recompensa), así el alto y los márgenes 
-        verticales no cambian; se ensancha para que la línea de la autora no se corte*/
-        dibujarCuadro(textoResultado, 640, 327, 640, 230);
+          //sin "VICTORIA"/"DERROTA": la cita y su autora van debajo de la frase que corresponde
+          if (juego.resultado == "VICTORIA") 
+          {
+            textoResultado = lineaSobreviviste + 
+            "\n\"El cuerpo humano está hecho para la Tierra.\"" + 
+            "\nNoel de Castro · Ingeniera biomédica";
+          } 
+          else if (juego.detalleResultado == "Te quedaste sin O2/W.") 
+          {
+            textoResultado = juego.detalleResultado + 
+            "\n\"En el espacio los recursos son limitados.\"" + 
+            "\nMaría Fernanda Mora · Química analítica" + 
+            "\n" + lineaSobreviviste;
+          } 
+          else 
+          {
+            textoResultado = juego.detalleResultado + 
+            "\n\"El peso es todo en el espacio.\"" + 
+            "\nClara O'Farrell · Ingeniera mecánica y aeroespacial" + 
+            "\n" + lineaSobreviviste;
+          }
 
-        if (lineaRecompensa != "") 
-        {
-          dibujarMoneda(lineaRecompensa, 640, 327 + 51);
+          //si ganó y entró al top 3, se suma la recompensa en ASTRO$ según el puesto
+          let lineaRecompensa = "";
+          if (juego.resultado == "VICTORIA" && juego.puestoObtenido != -1) 
+          {
+            lineaRecompensa = "Puesto " + (juego.puestoObtenido + 1) + ": ganaste " + 
+            RECOMPENSAS_PUESTO[juego.puestoObtenido] + " ASTRO$";
+            textoResultado = textoResultado + "\n" + lineaRecompensa;
+          }
+
+          /*máximo 4 líneas (igual que antes con la recompensa), así el alto y los márgenes 
+          verticales no cambian; se ensancha para que la línea de la autora no se corte*/
+          dibujarCuadro(textoResultado, 640, 327, 640, 230);
+
+          if (lineaRecompensa != "") 
+          {
+            dibujarMoneda(lineaRecompensa, 640, 327 + 51);
+          }
+          dibujarBoton("JUGAR DE NUEVO", 640, 469, 320, 48, 0);
+          dibujarBoton("INICIO", 640, 535, 320, 48, 0);
         }
-        dibujarBoton("JUGAR DE NUEVO", 640, 469, 320, 48, 0);
-        dibujarBoton("INICIO", 640, 535, 320, 48, 0);
       }
     break;
   }
 
-  dibujaPuntero();
+  if (hayModalAbierto() == false) 
+  {
+    dibujaPuntero();
+  }
   limpiarPasoPadMovimientoMovil();
 }
 
@@ -1888,13 +1985,18 @@ function mousePressed(evento_)
   }
   iniciarSintesisAudio();
 
+  if (hayModalAbierto() == true || frameCount - frameCierreModal < 6) 
+  {
+    return;
+  }
+
   //Móvil: zona de detección más amplia alrededor de los toggles (el dibujo sigue en 40)
   let zonaToggle = esTelefono() ? 72 : 40;
 
   switch(estado) 
   {
     case ESTADO_MENU:
-      if(mouseOverRect(500, 226, zonaToggle, zonaToggle))
+      if(mouseOverRect(500, 193, zonaToggle, zonaToggle))
       {
         haptic("ui");
         /*se reanuda el AudioContext y se arranca/pausa la música en el mismo paso síncrono del 
@@ -1919,13 +2021,13 @@ function mousePressed(evento_)
         }
       }
 
-      if(mouseOverRect(780, 226, zonaToggle, zonaToggle))
+      if(mouseOverRect(780, 193, zonaToggle, zonaToggle))
       {
         haptic("ui");
         alternarPantallaCompleta();
       }
 
-      if(mouseOverRect(640, 291, 320, 48))
+      if(mouseOverRect(640, 258, 320, 48))
       {
         haptic("ui");
         //frameCount para la partida arranca acá, no antes
@@ -1934,9 +2036,21 @@ function mousePressed(evento_)
         estado = ESTADO_JUEGO;
       }
 
-      chequearClick(640, 357, 320, 48, ESTADO_PUNTAJES);
-      chequearClick(640, 423, 320, 48, ESTADO_INSTRUCCIONES);
-      chequearClick(640, 489, 320, 48, ESTADO_CREDITOS);
+      if(mouseOverRect(640, 324, 320, 48))
+      {
+        haptic("ui");
+        idPerfilDestacadoPuntajes = "";
+        mostrarAvisoFueraTop3 = false;
+        estado = ESTADO_PUNTAJES;
+      }
+      if(mouseOverRect(640, 390, 320, 48))
+      {
+        haptic("ui");
+        estado = ESTADO_PERFIL;
+        abrirPantallaPerfil();
+      }
+      chequearClick(640, 456, 320, 48, ESTADO_INSTRUCCIONES);
+      chequearClick(640, 522, 320, 48, ESTADO_CREDITOS);
     break;
 
     case ESTADO_INSTRUCCIONES:
@@ -1954,11 +2068,17 @@ function mousePressed(evento_)
     break;
 
     case ESTADO_PUNTAJES:
-      chequearClick(640, 492, 320, 48, ESTADO_MENU);
+      if(mouseOverRect(640, 526, 320, 48)) 
+      {
+        haptic("ui");
+        idPerfilDestacadoPuntajes = "";
+        mostrarAvisoFueraTop3 = false;
+        estado = ESTADO_MENU;
+      }
     break;
 
     case ESTADO_JUEGO:
-      if (juego.resultado != "" && efectoFinTerminado() == true) 
+      if (juego.resultado != "" && efectoFinTerminado() == true && juego.perfilConfirmado == true) 
       {
         if(mouseOverRect(640, 469, 320, 48))
         {
@@ -1971,32 +2091,8 @@ function mousePressed(evento_)
         if(mouseOverRect(640, 535, 320, 48))
         {
           haptic("ui");
-          interferenciaActiva = false;
-          volumenMusica = 0.24;
-          if (musica.isPlaying() == true) 
-          {
-            musica.amp(volumenMusica, 0.1);
-          }
-          pesoGris = 0;
-          pesoRojo = 0;
-          pesoVerde = 1;
-          compensacionGrisActual = 1;
-          if (gananciaMusica)
-          {
-            gananciaMusica.amp(1, 0.05);
-          }
-          if (filtroPasaAltos && filtroPasaBajos) 
-          {
-            filtroPasaAltos.freq(AUDIO_CONFIG.limpioHp, 0.05);
-            filtroPasaBajos.freq(AUDIO_CONFIG.limpioLp, 0.05);
-          }
-          if (ruidoInterferencia) 
-          {
-            ruidoInterferencia.amp(0, 0.05);
-          }
-          limpiarSintesisAudio();
-          juego.resultado = "";
-          generarPlataformaCubo();
+          limpiarEstadoFinPartida();
+          cerrarModales();
           estado = ESTADO_MENU;
         }
       }
@@ -2091,6 +2187,12 @@ class Juego
 
     //puesto obtenido en la tabla al ganar (0, 1 o 2), -1 si no entró al top 3
     this.puestoObtenido = -1;
+    //datos calculados al terminar la partida y confirmación del perfil
+    this.segundosFinales = 0;
+    this.porcentajeIntactaFinal = 100;
+    this.puntajeFinal = 0;
+    this.perfilConfirmado = false;
+    this.modalFinAbierto = false;
 
     /*integridad de la plataforma: si se bloquea demasiado (no solo la celda propia), se 
     pierde la partida aunque el O2/W esté bien. Así no alcanza con defender un solo bloque*/
@@ -2220,7 +2322,13 @@ class Juego
     this.resultado = "";
     this.detalleResultado = "";
     this.puestoObtenido = -1;
+    this.segundosFinales = 0;
+    this.porcentajeIntactaFinal = 100;
+    this.puntajeFinal = 0;
+    this.perfilConfirmado = false;
+    this.modalFinAbierto = false;
     this.frameDeFin = 0;
+    cerrarModales();
     this.totalCeldasActivas = this.contarCeldasActivas();
     this.cantidadBloqueadas = 0;
     this.generarPoolMeteoritos();
@@ -3709,7 +3817,7 @@ function alternarPantallaCompleta()
   }
   else 
   {
-    lienzo.elt.requestFullscreen();
+    document.querySelector("#game-wrapper").requestFullscreen();
     lienzo.elt.style.width = "100vw";
     lienzo.elt.style.height = "100vh";
   }
@@ -3924,7 +4032,7 @@ function dibujarMoneda(linea_, x_, y_)
   /*recorta los márgenes transparentes de moneda.png (la moneda ocupa solo el centro de la imagen), 
   y la dibuja con el mismo tamaño y modo que los íconos de INSTRUCCIONES*/
   image(monedaIcono, x_ + textWidth(linea_)/2 + 12, y_ - tamañoIcono/2, tamañoIcono, tamañoIcono, 
-  258, 8, 564, 569);
+  MONEDA_RECORTE.x, MONEDA_RECORTE.y, MONEDA_RECORTE.w, MONEDA_RECORTE.h);
   pop();
 }
 
@@ -3979,119 +4087,1161 @@ function chequearClick(x_, y_, ancho_, alto_, estadoDestino_)
   }
 }
 
-/*guarda un puntaje nuevo (resultado, segundos sobrevividos, O2/W final, % de plataforma intacta y 
-cantidad de meteoritos desviados) en localStorage: si ya existe un registro idéntico no lo duplica, 
-ordena por promedio de mayor a menor (sin desempate: ante promedios iguales queda primero el 
-que entró antes), conserva solo los 3 mejores y devuelve el puesto obtenido (0, 1 o 2) o -1 
-si quedó fuera*/
-function guardarPuntaje(segundos_, resultado_, nivelO2W_, porcentajePlataforma_, cantidadDesviados_) 
+//elimina por única vez la clave vieja de puntajes de localStorage
+function limpiarPuntajesViejos() 
 {
-  let lista = obtenerPuntajes();
-
-  //si ya hay un puntaje guardado idéntico en los cinco datos, no se agrega una fila repetida
-  let yaExiste = false;
-  for (let i = 0; i < lista.length; i = i + 1) 
+  try 
   {
-    if (lista[i].segundos == segundos_ && lista[i].resultado == resultado_ && 
-    lista[i].nivelO2W == nivelO2W_ && lista[i].porcentajePlataforma == porcentajePlataforma_ &&
-    lista[i].cantidadDesviados == cantidadDesviados_) 
-    {yaExiste = true;}
-  }
-
-  //el registro idéntico ya guardado conserva su puesto: el nuevo no entra al ranking
-  if (yaExiste) 
-  {
-    return -1;
-  }
-
-  lista.push
-  ({
-    segundos: segundos_,
-    resultado: resultado_,
-    nivelO2W: nivelO2W_,
-    porcentajePlataforma: porcentajePlataforma_,
-    cantidadDesviados: cantidadDesviados_
-  });
-
-  /*orden únicamente por el promedio (redondeado, el mismo número que se ve en PUNTAJES) de O2/W, 
-  % de plataforma y meteoritos desviados. Sin desempate: sort() mantiene el orden previo entre 
-  promedios iguales, y como el nuevo puntaje se agrega al final, el que entró primero conserva 
-  su puesto y uno igual nunca puede reemplazarlo*/
-  lista.sort(function(a_, b_) 
-  {
-    let promedioA = round((a_.nivelO2W + a_.porcentajePlataforma + a_.cantidadDesviados) / 3);
-    let promedioB = round((b_.nivelO2W + b_.porcentajePlataforma + b_.cantidadDesviados) / 3);
-
-    return promedioB - promedioA;
-  });
-
-  lista = lista.slice(0, 3);
-
-  localStorage.setItem(CLAVE_PUNTAJES, JSON.stringify(lista));
-
-  return buscarPuesto(lista, segundos_, resultado_, nivelO2W_, porcentajePlataforma_, cantidadDesviados_);
+    if (localStorage.getItem(CLAVE_PUNTAJES) != null) 
+    {
+      localStorage.removeItem(CLAVE_PUNTAJES);
+    }
+  } 
+  catch (error) {}
 }
 
-//devuelve la posición (0, 1 o 2) de un puntaje dentro de la lista, o -1 si no está
-function buscarPuesto(lista_, segundos_, resultado_, nivelO2W_, porcentajePlataforma_, cantidadDesviados_) 
+//genera y cachea la URL recortada del ícono de moneda reutilizando MONEDA_RECORTE
+function obtenerUrlIconoMoneda() 
 {
-  for (let i = 0; i < lista_.length; i = i + 1) 
+  if (urlIconoMoneda != "") 
   {
-    if (lista_[i].segundos == segundos_ && lista_[i].resultado == resultado_ && 
-    lista_[i].nivelO2W == nivelO2W_ && lista_[i].porcentajePlataforma == porcentajePlataforma_ &&
-    lista_[i].cantidadDesviados == cantidadDesviados_) 
-    {return i;}
+    return urlIconoMoneda;
+  }
+  if (!monedaIcono || monedaIcono.width <= 0) 
+  {
+    return "";
+  }
+  try 
+  {
+    let lienzoRecorte = createGraphics(64, 64);
+    lienzoRecorte.image(monedaIcono, 0, 0, 64, 64, 
+    MONEDA_RECORTE.x, MONEDA_RECORTE.y, MONEDA_RECORTE.w, MONEDA_RECORTE.h);
+    urlIconoMoneda = lienzoRecorte.elt.toDataURL();
+    lienzoRecorte.remove();
+  } 
+  catch (error) {}
+  return urlIconoMoneda;
+}
+
+//arma el top 3 global únicamente desde umbral_perfiles (un puesto por perfil)
+function obtenerTop3Puntajes() 
+{
+  let perfiles = obtenerPerfiles();
+  let conRecord = [];
+
+  for (let i = 0; i < perfiles.length; i = i + 1) 
+  {
+    let p = perfiles[i];
+    if (p.record != null && p.record > 0) 
+    {
+      conRecord.push(p);
+    }
+  }
+
+  conRecord.sort(function(a_, b_) 
+  {
+    /*orden por promedio de mayor a menor; ante promedios iguales prevalece el primero en ingresar 
+    (menor recordTimestamp) y solo es reemplazado por un promedio estrictamente mayor*/
+    if (b_.record != a_.record) 
+    {
+      return b_.record - a_.record;
+    }
+    return (a_.recordTimestamp || 0) - (b_.recordTimestamp || 0);
+  });
+
+  return conRecord.slice(0, 3);
+}
+
+//devuelve la posición (0, 1 o 2) de un perfil en el top 3 global, o -1 si no entró
+function obtenerPuestoEnTop3(idPerfil_) 
+{
+  let top3 = obtenerTop3Puntajes();
+  for (let i = 0; i < top3.length; i = i + 1) 
+  {
+    if (top3[i].id == idPerfil_) 
+    {
+      return i;
+    }
   }
   return -1;
 }
 
-/*lee la lista de puntajes guardados en este navegador (array vacío si no hay nada o 
-el dato está corrupto)*/
-function obtenerPuntajes() 
+//restaura el audio, filtros y plataforma al salir de una partida finalizada
+function limpiarEstadoFinPartida() 
 {
-  let datos = localStorage.getItem(CLAVE_PUNTAJES);
-
-  if (!datos) 
+  interferenciaActiva = false;
+  volumenMusica = 0.24;
+  if (musica.isPlaying() == true) 
   {
-    return [];
+    musica.amp(volumenMusica, 0.1);
+  }
+  pesoGris = 0;
+  pesoRojo = 0;
+  pesoVerde = 1;
+  compensacionGrisActual = 1;
+  if (gananciaMusica) 
+  {
+    gananciaMusica.amp(1, 0.05);
+  }
+  if (filtroPasaAltos && filtroPasaBajos) 
+  {
+    filtroPasaAltos.freq(AUDIO_CONFIG.limpioHp, 0.05);
+    filtroPasaBajos.freq(AUDIO_CONFIG.limpioLp, 0.05);
+  }
+  if (ruidoInterferencia) 
+  {
+    ruidoInterferencia.amp(0, 0.05);
+  }
+  limpiarSintesisAudio();
+  if (juego) 
+  {
+    juego.resultado = "";
+  }
+  generarPlataformaCubo();
+}
+
+//completa con un cero adelante si el número es menor a 10
+function formatearDosDigitos(numero_) 
+{
+  return numero_ < 10 ? "0" + numero_ : "" + numero_;
+}
+
+//devuelve la fecha en formato dd/mm/aaaa
+function formatearFechaActual(fecha_) 
+{
+  return formatearDosDigitos(fecha_.getDate()) + "/" + 
+  formatearDosDigitos(fecha_.getMonth() + 1) + "/" + fecha_.getFullYear();
+}
+
+//devuelve la hora en formato de 24 horas HH:MM
+function formatearHora24(fecha_) 
+{
+  return formatearDosDigitos(fecha_.getHours()) + ":" + formatearDosDigitos(fecha_.getMinutes());
+}
+
+//autocompleta las barras "/" mientras el usuario escribe dd/mm/aaaa
+function autoCompletarFechaNacimiento(input_, esBorrado_) 
+{
+  let digitos = input_.value.replace(/\D/g, "").slice(0, 8);
+  let salida = "";
+
+  if (digitos.length <= 2) 
+  {
+    salida = digitos;
+    if (digitos.length == 2 && esBorrado_ == false) 
+    {
+      salida = salida + "/";
+    }
+  } 
+  else if (digitos.length <= 4) 
+  {
+    salida = digitos.slice(0, 2) + "/" + digitos.slice(2);
+    if (digitos.length == 4 && esBorrado_ == false) 
+    {
+      salida = salida + "/";
+    }
+  } 
+  else 
+  {
+    salida = digitos.slice(0, 2) + "/" + digitos.slice(2, 4) + "/" + digitos.slice(4);
   }
 
+  input_.value = salida;
+}
+
+//calcula la fecha límite de nacimiento desde la fecha actual restando una cantidad de años
+function obtenerFechaLimiteEdad(hoySinHora_, anios_) 
+{
+  let anioLimite = hoySinHora_.getFullYear() - anios_;
+  let mes = hoySinHora_.getMonth();
+  let dia = hoySinHora_.getDate();
+  let fechaLimite = new Date(anioLimite, mes, dia);
+  if (fechaLimite.getMonth() != mes) 
+  {
+    fechaLimite = new Date(anioLimite, mes + 1, 0);
+  }
+  return fechaLimite;
+}
+
+//valida formato dd/mm/aaaa, fecha real y rango de edad (devuelve mensaje de error o "")
+function validarFecha(fechaTexto_) 
+{
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(fechaTexto_) == false) 
+  {
+    return "Ingresá una fecha válida (dd/mm/aaaa).";
+  }
+
+  let partes = fechaTexto_.split("/");
+  let dia = parseInt(partes[0], 10);
+  let mes = parseInt(partes[1], 10);
+  let anio = parseInt(partes[2], 10);
+  let ahora = new Date();
+  let hoySinHora = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate());
+
+  if (mes < 1 || mes > 12 || dia < 1) 
+  {
+    return "Ingresá una fecha válida (dd/mm/aaaa).";
+  }
+
+  let fecha = new Date(anio, mes - 1, dia);
+  if (fecha.getFullYear() != anio || fecha.getMonth() != mes - 1 || fecha.getDate() != dia) 
+  {
+    return "Ingresá una fecha real (dd/mm/aaaa).";
+  }
+
+  if (fecha > hoySinHora) 
+  {
+    return "La fecha de nacimiento no puede ser futura.";
+  }
+
+  let fechaDesde = obtenerFechaLimiteEdad(hoySinHora, EDAD_MAXIMA);
+  if (fecha < fechaDesde) 
+  {
+    return "La edad máxima es " + EDAD_MAXIMA + " años (nacimiento desde el " + 
+    formatearFechaActual(fechaDesde) + ")";
+  }
+
+  let fechaHasta = obtenerFechaLimiteEdad(hoySinHora, EDAD_MINIMA);
+  if (fecha > fechaHasta) 
+  {
+    return "La edad mínima es " + EDAD_MINIMA + " años (nacimiento hasta el " + 
+    formatearFechaActual(fechaHasta) + ")";
+  }
+
+  return "";
+}
+
+//calcula la edad actual en años a partir de dd/mm/aaaa
+function calcularEdad(fechaTexto_) 
+{
+  if (validarFecha(fechaTexto_) != "") 
+  {
+    return null;
+  }
+
+  let partes = fechaTexto_.split("/");
+  let dia = parseInt(partes[0], 10);
+  let mes = parseInt(partes[1], 10);
+  let anio = parseInt(partes[2], 10);
+  let hoy = new Date();
+  let edad = hoy.getFullYear() - anio;
+  let mesActual = hoy.getMonth() + 1;
+  let diaActual = hoy.getDate();
+
+  if (mesActual < mes || (mesActual == mes && diaActual < dia)) 
+  {
+    edad = edad - 1;
+  }
+
+  return edad;
+}
+
+//lee los perfiles guardados en localStorage
+function obtenerPerfiles() 
+{
   try 
   {
+    let datos = localStorage.getItem(CLAVE_PERFILES);
+    if (!datos) 
+    {
+      return [];
+    }
     let lista = JSON.parse(datos);
     if (!Array.isArray(lista)) 
     {
       return [];
     }
-
-    /*normaliza puntajes guardados antes de sumar resultado, O2/W y plataforma 
-    (venían como número suelto)*/
-    for (let i = 0; i < lista.length; i = i + 1) 
-    {
-      if (typeof lista[i] == "number") 
-      {
-        lista[i] = 
-        {
-          segundos: lista[i],
-          resultado: "",
-          nivelO2W: null,
-          porcentajePlataforma: null,
-          cantidadDesviados: 0
-        };
-      }
-      //normaliza puntajes guardados antes de sumar la cantidad de meteoritos desviados
-      else if (lista[i].cantidadDesviados == undefined) 
-      {
-        lista[i].cantidadDesviados = 0;
-      }
-    }
-
     return lista;
   } 
   catch (error) 
   {
     return [];
   }
+}
+
+//guarda la lista completa de perfiles en localStorage
+function guardarPerfiles(lista_) 
+{
+  try 
+  {
+    localStorage.setItem(CLAVE_PERFILES, JSON.stringify(lista_));
+  } 
+  catch (error) {}
+}
+
+//busca un perfil por su identificador único
+function obtenerPerfilPorId(id_) 
+{
+  let lista = obtenerPerfiles();
+  for (let i = 0; i < lista.length; i = i + 1) 
+  {
+    if (lista[i].id == id_) 
+    {
+      return lista[i];
+    }
+  }
+  return null;
+}
+
+//lee y guarda el identificador del último perfil usado
+function obtenerUltimoPerfilId() 
+{
+  try 
+  {
+    return localStorage.getItem(CLAVE_ULTIMO_PERFIL) || "";
+  } 
+  catch (error) 
+  {
+    return "";
+  }
+}
+
+function guardarUltimoPerfilId(id_) 
+{
+  try 
+  {
+    localStorage.setItem(CLAVE_ULTIMO_PERFIL, id_);
+  } 
+  catch (error) {}
+}
+
+//crea un perfil nuevo sin récord previo y lo guarda en localStorage
+function crearPerfil(nombre_, fechaNacimiento_) 
+{
+  let lista = obtenerPerfiles();
+  let nuevoPerfil = 
+  {
+    id: Date.now() + "_" + floor(random(1000, 9999)),
+    nombre: nombre_,
+    fechaNacimiento: fechaNacimiento_,
+    record: null,
+    recordFecha: "",
+    recordHora: "",
+    recordDatos: null
+  };
+  lista.push(nuevoPerfil);
+  guardarPerfiles(lista);
+  return nuevoPerfil;
+}
+
+//actualiza nombre y fecha de nacimiento de un perfil existente
+function editarPerfil(id_, nombre_, fechaNacimiento_) 
+{
+  let lista = obtenerPerfiles();
+  for (let i = 0; i < lista.length; i = i + 1) 
+  {
+    if (lista[i].id == id_) 
+    {
+      lista[i].nombre = nombre_;
+      lista[i].fechaNacimiento = fechaNacimiento_;
+    }
+  }
+  guardarPerfiles(lista);
+}
+
+//elimina un perfil de localStorage
+function eliminarPerfilPorId(id_) 
+{
+  let lista = obtenerPerfiles();
+  let filtrados = [];
+  for (let i = 0; i < lista.length; i = i + 1) 
+  {
+    if (lista[i].id != id_) 
+    {
+      filtrados.push(lista[i]);
+    }
+  }
+  guardarPerfiles(filtrados);
+
+  if (obtenerUltimoPerfilId() == id_) 
+  {
+    guardarUltimoPerfilId(filtrados.length > 0 ? filtrados[0].id : "");
+  }
+}
+
+//indica si la capa de modales HTML está abierta actualmente
+function hayModalAbierto() 
+{
+  let capa = document.querySelector("#capaModales");
+  return (capa != null && capa.classList.contains("abierto"));
+}
+
+//muestra un único panel dentro de la capa de modales HTML
+function mostrarCapaModales(idPanel_) 
+{
+  let capa = document.querySelector("#capaModales");
+  if (capa == null) 
+  {
+    return;
+  }
+
+  let ids = ["#panelPerfil", "#panelFormPerfil", "#modalConfirmarEliminar", "#modalFinPartida"];
+  for (let i = 0; i < ids.length; i = i + 1) 
+  {
+    let panel = document.querySelector(ids[i]);
+    if (panel != null) 
+    {
+      if (ids[i] == idPanel_) 
+      {
+        panel.classList.remove("oculto");
+      } 
+      else 
+      {
+        panel.classList.add("oculto");
+      }
+    }
+  }
+
+  capa.classList.add("abierto");
+  cursor();
+}
+
+//cierra todos los modales HTML y restaura el puntero del juego
+function cerrarModales() 
+{
+  let capa = document.querySelector("#capaModales");
+  if (capa != null) 
+  {
+    capa.classList.remove("abierto");
+  }
+  let ids = ["#panelPerfil", "#panelFormPerfil", "#modalConfirmarEliminar", "#modalFinPartida"];
+  for (let i = 0; i < ids.length; i = i + 1) 
+  {
+    let panel = document.querySelector(ids[i]);
+    if (panel != null) 
+    {
+      panel.classList.add("oculto");
+    }
+  }
+  frameCierreModal = frameCount;
+  noCursor();
+}
+
+//abre la pantalla de lista de perfiles
+function abrirPantallaPerfil() 
+{
+  renderizarListaPerfiles();
+  mostrarCapaModales("#panelPerfil");
+}
+
+//construye los elementos de la lista de perfiles guardados
+function renderizarListaPerfiles() 
+{
+  let contenedor = document.querySelector("#listaPerfiles");
+  let textoVacio = document.querySelector("#vacioPerfiles");
+  if (contenedor == null || textoVacio == null) 
+  {
+    return;
+  }
+
+  contenedor.innerHTML = "";
+  let perfiles = obtenerPerfiles();
+
+  if (perfiles.length == 0) 
+  {
+    textoVacio.classList.remove("oculto");
+    return;
+  }
+  textoVacio.classList.add("oculto");
+
+  let urlMoneda = obtenerUrlIconoMoneda();
+
+  for (let i = 0; i < perfiles.length; i = i + 1) 
+  {
+    let p = perfiles[i];
+    let edad = calcularEdad(p.fechaNacimiento);
+    let textoEdad = (edad != null) ? (edad + " años") : "—";
+
+    let item = document.createElement("div");
+    item.className = "itemPerfil";
+
+    let info = document.createElement("div");
+    info.className = "infoPerfil";
+
+    let lineaNombre = document.createElement("div");
+    lineaNombre.className = "lineaNombrePerfil";
+    lineaNombre.textContent = p.nombre + " · " + textoEdad;
+    info.appendChild(lineaNombre);
+
+    let lineaNacimiento = document.createElement("div");
+    lineaNacimiento.className = "lineaFechaPerfil";
+    lineaNacimiento.textContent = "Nacimiento: " + p.fechaNacimiento;
+    info.appendChild(lineaNacimiento);
+
+    if (p.record != null && p.record > 0) 
+    {
+      let puesto = obtenerPuestoEnTop3(p.id);
+      let astros = (puesto != -1) ? RECOMPENSAS_PUESTO[puesto] : 0;
+
+      let lineaRecord = document.createElement("div");
+      lineaRecord.className = "lineaRecordPerfil";
+
+      let textoRecord = document.createElement("span");
+      textoRecord.textContent = "Mejor puntaje: " + p.record + " · " + astros + " ASTRO$";
+      lineaRecord.appendChild(textoRecord);
+
+      if (urlMoneda != "") 
+      {
+        let iconoMoneda = document.createElement("img");
+        iconoMoneda.className = "iconoMonedaPerfil";
+        iconoMoneda.src = urlMoneda;
+        iconoMoneda.alt = "";
+        lineaRecord.appendChild(iconoMoneda);
+      }
+
+      let lineaFecha = document.createElement("div");
+      lineaFecha.className = "lineaFechaPerfil";
+      lineaFecha.textContent = p.recordFecha + " " + p.recordHora;
+
+      info.appendChild(lineaRecord);
+      info.appendChild(lineaFecha);
+    } 
+    else 
+    {
+      let lineaSinPartidas = document.createElement("div");
+      lineaSinPartidas.className = "lineaFechaPerfil";
+      lineaSinPartidas.textContent = "Sin partidas todavía";
+      info.appendChild(lineaSinPartidas);
+    }
+
+    let acciones = document.createElement("div");
+    acciones.className = "accionesPerfil";
+
+    let btnEditar = document.createElement("button");
+    btnEditar.type = "button";
+    btnEditar.className = "btnJuego btnChico";
+    btnEditar.textContent = "EDITAR";
+    btnEditar.addEventListener("click", function() 
+    {
+      haptic("ui");
+      abrirFormularioPerfil(p.id);
+    });
+
+    let btnEliminar = document.createElement("button");
+    btnEliminar.type = "button";
+    btnEliminar.className = "btnJuego btnChico";
+    btnEliminar.textContent = "ELIMINAR";
+    btnEliminar.addEventListener("click", function() 
+    {
+      haptic("ui");
+      abrirModalConfirmarEliminar(p.id);
+    });
+
+    acciones.appendChild(btnEditar);
+    acciones.appendChild(btnEliminar);
+    item.appendChild(info);
+    item.appendChild(acciones);
+    contenedor.appendChild(item);
+  }
+}
+
+//abre el formulario para crear o editar un perfil
+function abrirFormularioPerfil(id_) 
+{
+  idPerfilEnEdicion = id_ || "";
+  let titulo = document.querySelector("#tituloFormPerfil");
+  let inputNombre = document.querySelector("#inputNombrePerfil");
+  let inputFecha = document.querySelector("#inputFechaPerfil");
+  let infoEdad = document.querySelector("#infoEdadPerfil");
+  let textoError = document.querySelector("#errorFormPerfil");
+
+  if (idPerfilEnEdicion == "") 
+  {
+    titulo.textContent = "NUEVO PERFIL";
+    inputNombre.value = "";
+    inputFecha.value = "";
+    infoEdad.classList.add("oculto");
+  } 
+  else 
+  {
+    let perfil = obtenerPerfilPorId(idPerfilEnEdicion);
+    titulo.textContent = "EDITAR PERFIL";
+    inputNombre.value = perfil ? perfil.nombre : "";
+    inputFecha.value = perfil ? perfil.fechaNacimiento : "";
+    let edad = perfil ? calcularEdad(perfil.fechaNacimiento) : null;
+    if (edad != null) 
+    {
+      infoEdad.textContent = "Edad: " + edad + " años";
+      infoEdad.classList.remove("oculto");
+    } 
+    else 
+    {
+      infoEdad.classList.add("oculto");
+    }
+  }
+
+  inputFecha.dataset.largoAnterior = "" + inputFecha.value.length;
+  textoError.classList.add("oculto");
+  mostrarCapaModales("#panelFormPerfil");
+  inputNombre.focus();
+}
+
+//valida y guarda el perfil del formulario Nuevo / Editar
+function guardarFormularioPerfil() 
+{
+  let inputNombre = document.querySelector("#inputNombrePerfil");
+  let inputFecha = document.querySelector("#inputFechaPerfil");
+  let textoError = document.querySelector("#errorFormPerfil");
+  let nombre = inputNombre.value.trim();
+  let fecha = inputFecha.value.trim();
+
+  if (nombre == "") 
+  {
+    textoError.textContent = "Ingresá un nombre.";
+    textoError.classList.remove("oculto");
+    return;
+  }
+
+  let errorFecha = validarFecha(fecha);
+  if (errorFecha != "") 
+  {
+    textoError.textContent = errorFecha;
+    textoError.classList.remove("oculto");
+    return;
+  }
+
+  if (idPerfilEnEdicion == "") 
+  {
+    let creado = crearPerfil(nombre, fecha);
+    guardarUltimoPerfilId(creado.id);
+  } 
+  else 
+  {
+    editarPerfil(idPerfilEnEdicion, nombre, fecha);
+  }
+
+  abrirPantallaPerfil();
+}
+
+//abre el modal propio de confirmación para eliminar un perfil
+function abrirModalConfirmarEliminar(id_) 
+{
+  idPerfilAEliminar = id_;
+  let perfil = obtenerPerfilPorId(id_);
+  let texto = document.querySelector("#textoConfirmarEliminar");
+  texto.textContent = "¿Eliminar el perfil \"" + (perfil ? perfil.nombre : "") + "\"?";
+  mostrarCapaModales("#modalConfirmarEliminar");
+}
+
+//confirma la eliminación del perfil seleccionado
+function confirmarEliminarPerfil() 
+{
+  if (idPerfilAEliminar != "") 
+  {
+    eliminarPerfilPorId(idPerfilAEliminar);
+    idPerfilAEliminar = "";
+  }
+  abrirPantallaPerfil();
+}
+
+//abre el modal de fin de partida tras concluir los efectos visuales
+function abrirModalFinPartida() 
+{
+  if (!juego) 
+  {
+    return;
+  }
+  juego.modalFinAbierto = true;
+
+  let titulo = document.querySelector("#tituloModalFin");
+  let textoPuntaje = document.querySelector("#puntajeModalFin");
+  let bloquePrincipal = document.querySelector("#bloquePrincipalFin");
+  let bloqueConfirmarNoGuardar = document.querySelector("#bloqueConfirmarNoGuardarFin");
+  let bloqueSelect = document.querySelector("#bloqueSelectPerfilFin");
+  let selectPerfil = document.querySelector("#selectPerfilFin");
+  let bloqueCrear = document.querySelector("#bloqueCrearPerfilFin");
+  let inputNombre = document.querySelector("#inputNombreFin");
+  let inputFecha = document.querySelector("#inputFechaFin");
+  let errorCrear = document.querySelector("#errorCrearFin");
+  let mensajeRecord = document.querySelector("#mensajeRecordFin");
+  let btnAceptar = document.querySelector("#btnAceptarFin");
+
+  titulo.textContent = (juego.resultado == "VICTORIA") ? "PARTIDA COMPLETADA" : "FIN DE LA PARTIDA";
+  textoPuntaje.textContent = "Puntaje: " + juego.puntajeFinal;
+
+  bloquePrincipal.classList.remove("oculto");
+  bloqueConfirmarNoGuardar.classList.add("oculto");
+
+  let perfiles = obtenerPerfiles();
+  if (perfiles.length > 0) 
+  {
+    cargarSelectPerfilFin(obtenerUltimoPerfilId());
+    bloqueSelect.classList.remove("oculto");
+    bloqueCrear.classList.add("oculto");
+    mensajeRecord.classList.remove("oculto");
+    btnAceptar.disabled = false;
+    actualizarMensajeRecordFin();
+  } 
+  else 
+  {
+    selectPerfil.innerHTML = "";
+    bloqueSelect.classList.add("oculto");
+    bloqueCrear.classList.remove("oculto");
+    mensajeRecord.classList.add("oculto");
+    btnAceptar.disabled = true;
+    inputNombre.value = "";
+    inputFecha.value = "";
+    inputFecha.dataset.largoAnterior = "0";
+    errorCrear.classList.add("oculto");
+  }
+
+  mostrarCapaModales("#modalFinPartida");
+  if (perfiles.length == 0) 
+  {
+    inputNombre.focus();
+  } 
+  else 
+  {
+    selectPerfil.focus();
+  }
+}
+
+//llena el select de perfiles del modal de fin de partida y preselecciona el indicado
+function cargarSelectPerfilFin(idPreferido_) 
+{
+  let selectPerfil = document.querySelector("#selectPerfilFin");
+  let perfiles = obtenerPerfiles();
+  if (selectPerfil == null) 
+  {
+    return;
+  }
+
+  selectPerfil.innerHTML = "";
+  for (let i = 0; i < perfiles.length; i = i + 1) 
+  {
+    let p = perfiles[i];
+    let edad = calcularEdad(p.fechaNacimiento);
+    let opcion = document.createElement("option");
+    opcion.value = p.id;
+    opcion.textContent = p.nombre + (edad != null ? " (" + edad + " años)" : "");
+    selectPerfil.appendChild(opcion);
+  }
+
+  if (perfiles.length > 0) 
+  {
+    if (idPreferido_ && obtenerPerfilPorId(idPreferido_) != null) 
+    {
+      selectPerfil.value = idPreferido_;
+    } 
+    else 
+    {
+      selectPerfil.value = perfiles[0].id;
+    }
+  }
+}
+
+//crea el primer perfil desde el formulario interno del modal de fin de partida
+function crearPerfilDesdeModalFin() 
+{
+  let inputNombre = document.querySelector("#inputNombreFin");
+  let inputFecha = document.querySelector("#inputFechaFin");
+  let errorCrear = document.querySelector("#errorCrearFin");
+  let bloqueSelect = document.querySelector("#bloqueSelectPerfilFin");
+  let bloqueCrear = document.querySelector("#bloqueCrearPerfilFin");
+  let mensajeRecord = document.querySelector("#mensajeRecordFin");
+  let btnAceptar = document.querySelector("#btnAceptarFin");
+  let selectPerfil = document.querySelector("#selectPerfilFin");
+
+  let nombre = inputNombre.value.trim();
+  let fecha = inputFecha.value.trim();
+
+  if (nombre == "") 
+  {
+    errorCrear.textContent = "Ingresá un nombre.";
+    errorCrear.classList.remove("oculto");
+    return;
+  }
+
+  let errorFecha = validarFecha(fecha);
+  if (errorFecha != "") 
+  {
+    errorCrear.textContent = errorFecha;
+    errorCrear.classList.remove("oculto");
+    return;
+  }
+
+  let nuevoPerfil = crearPerfil(nombre, fecha);
+  guardarUltimoPerfilId(nuevoPerfil.id);
+
+  cargarSelectPerfilFin(nuevoPerfil.id);
+  bloqueCrear.classList.add("oculto");
+  bloqueSelect.classList.remove("oculto");
+  mensajeRecord.classList.remove("oculto");
+  btnAceptar.disabled = false;
+  actualizarMensajeRecordFin();
+  selectPerfil.focus();
+}
+
+//actualiza el mensaje de récord personal al cambiar el perfil en el modal de fin de partida
+function actualizarMensajeRecordFin() 
+{
+  if (!juego) 
+  {
+    return;
+  }
+  let selectPerfil = document.querySelector("#selectPerfilFin");
+  let mensajeRecord = document.querySelector("#mensajeRecordFin");
+  let btnAceptar = document.querySelector("#btnAceptarFin");
+  let perfil = obtenerPerfilPorId(selectPerfil.value);
+
+  if (perfil == null) 
+  {
+    btnAceptar.disabled = true;
+    mensajeRecord.classList.add("oculto");
+    return;
+  }
+
+  btnAceptar.disabled = false;
+  mensajeRecord.classList.remove("oculto");
+  let recordPrevio = (perfil.record != null) ? perfil.record : 0;
+
+  if (juego.resultado == "VICTORIA" && juego.puntajeFinal > recordPrevio) 
+  {
+    mensajeRecord.textContent = "¡Nuevo récord personal!";
+  } 
+  else 
+  {
+    mensajeRecord.textContent = "No superaste tu récord (" + recordPrevio + ")";
+  }
+}
+
+//confirma el perfil elegido al terminar la partida y registra puntaje/récord
+function confirmarModalFinPartida() 
+{
+  if (!juego || juego.perfilConfirmado == true) 
+  {
+    return;
+  }
+
+  let perfiles = obtenerPerfiles();
+  let selectPerfil = document.querySelector("#selectPerfilFin");
+  if (perfiles.length == 0 || selectPerfil == null) 
+  {
+    return;
+  }
+
+  let perfilElegido = obtenerPerfilPorId(selectPerfil.value);
+  if (perfilElegido == null) 
+  {
+    return;
+  }
+
+  guardarUltimoPerfilId(perfilElegido.id);
+
+  let superoRecord = false;
+  if (juego.resultado == "VICTORIA") 
+  {
+    let ahora = new Date();
+    let fechaHoy = formatearFechaActual(ahora);
+    let hora24 = formatearHora24(ahora);
+    let recordPrevio = (perfilElegido.record != null) ? perfilElegido.record : 0;
+
+    //solo un promedio estrictamente mayor reemplaza al registro vigente (no empates)
+    if (juego.puntajeFinal > recordPrevio) 
+    {
+      superoRecord = true;
+      let lista = obtenerPerfiles();
+      for (let i = 0; i < lista.length; i = i + 1) 
+      {
+        if (lista[i].id == perfilElegido.id) 
+        {
+          lista[i].record = juego.puntajeFinal;
+          lista[i].recordFecha = fechaHoy;
+          lista[i].recordHora = hora24;
+          lista[i].recordTimestamp = ahora.getTime();
+          lista[i].recordDatos = 
+          {
+            segundos: juego.segundosFinales,
+            resultado: juego.resultado,
+            nivelO2W: juego.nivelO2W,
+            porcentajePlataforma: juego.porcentajeIntactaFinal,
+            cantidadDesviados: juego.cantidadDesviados
+          };
+          perfilElegido = lista[i];
+        }
+      }
+      guardarPerfiles(lista);
+    }
+  }
+
+  let puesto = obtenerPuestoEnTop3(perfilElegido.id);
+  juego.puestoObtenido = (juego.resultado == "VICTORIA" && superoRecord == true) ? puesto : -1;
+  if (puesto != -1) 
+  {
+    idPerfilDestacadoPuntajes = perfilElegido.id;
+    mostrarAvisoFueraTop3 = false;
+  } 
+  else 
+  {
+    idPerfilDestacadoPuntajes = "";
+    mejorPuntajeDestacado = (perfilElegido.record != null) ? perfilElegido.record : 0;
+    mostrarAvisoFueraTop3 = true;
+  }
+
+  juego.perfilConfirmado = true;
+  juego.modalFinAbierto = false;
+  cerrarModales();
+}
+
+//cierra el modal de fin de partida sin registrar puntaje ni récord
+function confirmarNoGuardarFin() 
+{
+  if (!juego || juego.perfilConfirmado == true) 
+  {
+    return;
+  }
+
+  juego.puestoObtenido = -1;
+  juego.perfilConfirmado = true;
+  juego.modalFinAbierto = false;
+  cerrarModales();
+}
+
+//enlaza los eventos de los botones, inputs, select y tecla Enter en los modales HTML
+function inicializarModales() 
+{
+  let capaModales = document.querySelector("#capaModales");
+  let btnNuevoPerfil = document.querySelector("#btnNuevoPerfil");
+  let btnAtrasPerfil = document.querySelector("#btnAtrasPerfil");
+  let btnGuardarPerfil = document.querySelector("#btnGuardarPerfil");
+  let btnCancelarFormPerfil = document.querySelector("#btnCancelarFormPerfil");
+  let btnConfirmarEliminar = document.querySelector("#btnConfirmarEliminar");
+  let btnCancelarEliminar = document.querySelector("#btnCancelarEliminar");
+  let btnAceptarFin = document.querySelector("#btnAceptarFin");
+  let btnCrearPerfilFin = document.querySelector("#btnCrearPerfilFin");
+  let btnNoGuardarFin = document.querySelector("#btnNoGuardarFin");
+  let btnConfirmarNoGuardarFin = document.querySelector("#btnConfirmarNoGuardarFin");
+  let btnVolverNoGuardarFin = document.querySelector("#btnVolverNoGuardarFin");
+  let selectPerfilFin = document.querySelector("#selectPerfilFin");
+  let inputFechaPerfil = document.querySelector("#inputFechaPerfil");
+  let inputFechaFin = document.querySelector("#inputFechaFin");
+  let infoEdadPerfil = document.querySelector("#infoEdadPerfil");
+
+  if (capaModales) 
+  {
+    capaModales.addEventListener("click", function(evento_) 
+    {
+      if (evento_.target == capaModales) 
+      {
+        evento_.stopPropagation();
+      }
+    });
+  }
+
+  if (btnNuevoPerfil) 
+  {
+    btnNuevoPerfil.addEventListener("click", function() 
+    {
+      haptic("ui");
+      abrirFormularioPerfil("");
+    });
+  }
+
+  if (btnAtrasPerfil) 
+  {
+    btnAtrasPerfil.addEventListener("click", function() 
+    {
+      haptic("ui");
+      cerrarModales();
+      estado = ESTADO_MENU;
+    });
+  }
+
+  if (btnGuardarPerfil) 
+  {
+    btnGuardarPerfil.addEventListener("click", function() 
+    {
+      haptic("ui");
+      guardarFormularioPerfil();
+    });
+  }
+
+  if (btnCancelarFormPerfil) 
+  {
+    btnCancelarFormPerfil.addEventListener("click", function() 
+    {
+      haptic("ui");
+      abrirPantallaPerfil();
+    });
+  }
+
+  if (btnConfirmarEliminar) 
+  {
+    btnConfirmarEliminar.addEventListener("click", function() 
+    {
+      haptic("ui");
+      confirmarEliminarPerfil();
+    });
+  }
+
+  if (btnCancelarEliminar) 
+  {
+    btnCancelarEliminar.addEventListener("click", function() 
+    {
+      haptic("ui");
+      idPerfilAEliminar = "";
+      abrirPantallaPerfil();
+    });
+  }
+
+  if (btnCrearPerfilFin) 
+  {
+    btnCrearPerfilFin.addEventListener("click", function() 
+    {
+      haptic("ui");
+      crearPerfilDesdeModalFin();
+    });
+  }
+
+  if (btnAceptarFin) 
+  {
+    btnAceptarFin.addEventListener("click", function() 
+    {
+      if (btnAceptarFin.disabled == true) 
+      {
+        return;
+      }
+      haptic("ui");
+      confirmarModalFinPartida();
+    });
+  }
+
+  if (btnNoGuardarFin) 
+  {
+    btnNoGuardarFin.addEventListener("click", function() 
+    {
+      haptic("ui");
+      document.querySelector("#bloquePrincipalFin").classList.add("oculto");
+      document.querySelector("#bloqueConfirmarNoGuardarFin").classList.remove("oculto");
+    });
+  }
+
+  if (btnVolverNoGuardarFin) 
+  {
+    btnVolverNoGuardarFin.addEventListener("click", function() 
+    {
+      haptic("ui");
+      document.querySelector("#bloqueConfirmarNoGuardarFin").classList.add("oculto");
+      document.querySelector("#bloquePrincipalFin").classList.remove("oculto");
+    });
+  }
+
+  if (btnConfirmarNoGuardarFin) 
+  {
+    btnConfirmarNoGuardarFin.addEventListener("click", function() 
+    {
+      haptic("ui");
+      confirmarNoGuardarFin();
+    });
+  }
+
+  if (selectPerfilFin) 
+  {
+    selectPerfilFin.addEventListener("change", function() 
+    {
+      actualizarMensajeRecordFin();
+    });
+  }
+
+  if (inputFechaPerfil) 
+  {
+    inputFechaPerfil.addEventListener("input", function() 
+    {
+      let largoAnterior = parseInt(inputFechaPerfil.dataset.largoAnterior || "0", 10);
+      let esBorrado = (inputFechaPerfil.value.length < largoAnterior);
+      autoCompletarFechaNacimiento(inputFechaPerfil, esBorrado);
+      inputFechaPerfil.dataset.largoAnterior = "" + inputFechaPerfil.value.length;
+
+      let edad = calcularEdad(inputFechaPerfil.value);
+      if (edad != null) 
+      {
+        infoEdadPerfil.textContent = "Edad: " + edad + " años";
+        infoEdadPerfil.classList.remove("oculto");
+      } 
+      else 
+      {
+        infoEdadPerfil.classList.add("oculto");
+      }
+    });
+  }
+
+  if (inputFechaFin) 
+  {
+    inputFechaFin.addEventListener("input", function() 
+    {
+      let largoAnterior = parseInt(inputFechaFin.dataset.largoAnterior || "0", 10);
+      let esBorrado = (inputFechaFin.value.length < largoAnterior);
+      autoCompletarFechaNacimiento(inputFechaFin, esBorrado);
+      inputFechaFin.dataset.largoAnterior = "" + inputFechaFin.value.length;
+    });
+  }
+
+  document.addEventListener("keydown", function(evento_) 
+  {
+    if (hayModalAbierto() == false) 
+    {
+      return;
+    }
+
+    let modalFin = document.querySelector("#modalFinPartida");
+    let formPerfil = document.querySelector("#panelFormPerfil");
+    let modalEliminar = document.querySelector("#modalConfirmarEliminar");
+
+    if (evento_.key == "Enter") 
+    {
+      if (evento_.target && evento_.target.tagName == "BUTTON") 
+      {
+        return;
+      }
+      if (modalFin != null && modalFin.classList.contains("oculto") == false) 
+      {
+        let bloqueConfirmar = document.querySelector("#bloqueConfirmarNoGuardarFin");
+        let bloqueCrear = document.querySelector("#bloqueCrearPerfilFin");
+        if (bloqueConfirmar != null && bloqueConfirmar.classList.contains("oculto") == false) 
+        {
+          return;
+        }
+        evento_.preventDefault();
+        if (bloqueCrear != null && bloqueCrear.classList.contains("oculto") == false) 
+        {
+          crearPerfilDesdeModalFin();
+        } 
+        else 
+        {
+          confirmarModalFinPartida();
+        }
+      } 
+      else if (formPerfil != null && formPerfil.classList.contains("oculto") == false) 
+      {
+        evento_.preventDefault();
+        guardarFormularioPerfil();
+      } 
+      else if (modalEliminar != null && modalEliminar.classList.contains("oculto") == false) 
+      {
+        evento_.preventDefault();
+        confirmarEliminarPerfil();
+      }
+    } 
+    else if (evento_.key == "Escape") 
+    {
+      //el modal de fin de partida nunca se cierra con Esc
+      if (modalFin != null && modalFin.classList.contains("oculto") == false) 
+      {
+        return;
+      }
+      if (formPerfil != null && formPerfil.classList.contains("oculto") == false) 
+      {
+        evento_.preventDefault();
+        abrirPantallaPerfil();
+      } 
+      else if (modalEliminar != null && modalEliminar.classList.contains("oculto") == false) 
+      {
+        evento_.preventDefault();
+        idPerfilAEliminar = "";
+        abrirPantallaPerfil();
+      }
+    }
+  });
 }
 
 //Móvil: detección, modal, pads y mira. No altera el disparo de escritorio.
@@ -4241,7 +5391,7 @@ function inicializarMiraMovil()
   lienzo.elt.addEventListener("pointerdown", function(evento_)
   {
     if (esTelefonoHorizontal() == false || idPunteroMira != -1 ||
-    document.querySelector("#modalInfo").classList.contains("abierto"))
+    document.querySelector("#modalInfo").classList.contains("abierto") || hayModalAbierto() == true)
     {
       return;
     }
@@ -4368,7 +5518,7 @@ function inicializarPad(pad_)
     evento_.preventDefault();
     evento_.stopPropagation();
     if (esTelefonoHorizontal() == false || idPuntero != -1 ||
-    document.querySelector("#modalInfo").classList.contains("abierto"))
+    document.querySelector("#modalInfo").classList.contains("abierto") || hayModalAbierto() == true)
     {
       return;
     }
