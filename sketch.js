@@ -1537,7 +1537,7 @@ function draw()
       dibujarBoton("JUGAR", 640, 258, 320, 48, color(224, 205, 170), color(0));
 
       dibujarBoton("PUNTAJES", 640, 324, 320, 48);
-      dibujarBoton("PERFIL", 640, 390, 320, 48);
+      dibujarBoton("PERFILES", 640, 390, 320, 48);
       dibujarBoton("INSTRUCCIONES", 640, 456, 320, 48);
       dibujarBoton("CRÉDITOS", 640, 522, 320, 48);
     break;
